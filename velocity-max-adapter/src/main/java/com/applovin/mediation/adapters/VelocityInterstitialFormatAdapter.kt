@@ -55,6 +55,11 @@ internal class VelocityInterstitialFormatAdapter(
                 VelocityInterstitialAdHandler(
                     listener,
                     onDismissed = {
+                        // A dismissed ad is spent: destroy it now so the SDK reports
+                        // inst_destroy_api with this ad's request_id and releases what it
+                        // still holds. Dropping the reference alone meant onDestroy() later
+                        // found nothing to destroy (VLC-3335).
+                        newAd.destroy()
                         // Clear the ad and its handler together so a dismissed ad does not
                         // strand a stale handler reference on this adapter. Guarded on
                         // identity so a newer load cycle's state is never clobbered.
