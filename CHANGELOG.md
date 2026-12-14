@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.14.0.0] - 2026-12-14
+
+### Changed
+
+* Wraps Velocity Ads Android SDK 0.14.0.
+
+### Fixed
+
+* Interstitial and rewarded ads are now destroyed when they are dismissed. Before, the adapter only dropped its reference, so the ad was never destroyed.
+
 ## [0.13.0.0] - 2026-11-22
 
 ### Changed
