@@ -1,5 +1,6 @@
 package com.applovin.mediation.adapters
 
+import android.app.Activity
 import android.os.Bundle
 import com.applovin.mediation.MaxReward
 import com.applovin.mediation.adapter.listeners.MaxInterstitialAdapterListener
@@ -7,17 +8,22 @@ import com.applovin.mediation.adapter.listeners.MaxRewardedAdapterListener
 import com.applovin.mediation.adapter.parameters.MaxAdapterResponseParameters
 import io.velocityads.sdk.listeners.VelocityInterstitialAdListener
 import io.velocityads.sdk.listeners.VelocityRewardedAdListener
+import io.velocityads.sdk.models.VelocityAdsError
+import io.velocityads.sdk.models.VelocityAdsErrorCode
 import io.velocityads.sdk.models.VelocityFullscreenAd
 import io.velocityads.sdk.models.VelocityInterstitialAd
 import io.velocityads.sdk.models.VelocityRewardedAd
 import kotlin.test.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoMoreInteractions
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -128,6 +134,146 @@ class FullscreenFormatAdapterDismissTest {
             verify(second, never()).destroy()
             formatAdapter.destroy()
             verify(second, times(1)).destroy()
+        }
+    }
+
+    // ========== VLC-3485: one terminal callback per show ==========
+
+    private fun readyActivity(): Activity = mock(Activity::class.java)
+
+    private fun showFailure() = VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "show failed")
+
+    @Test
+    fun `interstitial failed show sends one displayFailed, no hidden, and destroys the ad once`() {
+        mockConstruction(VelocityInterstitialAd::class.java) { mock, _ ->
+            `when`(mock.isReady).thenReturn(true)
+        }.use { construction ->
+            // Given — a loaded interstitial that MAX shows
+            val formatAdapter = VelocityInterstitialFormatAdapter(FakeContext())
+            formatAdapter.load(loadParams(), null, mock(MaxInterstitialAdapterListener::class.java))
+            val ad = construction.constructed().single()
+            val handler = handlerOf<VelocityInterstitialAdListener>(formatAdapter)
+            val showListener = mock(MaxInterstitialAdapterListener::class.java)
+            formatAdapter.show(loadParams(), readyActivity(), showListener)
+
+            // When — the SDK reports the failure, then its dismiss ~0.6 s later
+            handler.onAdFailedToShow(mock(VelocityFullscreenAd::class.java), showFailure())
+            verify(ad, times(1)).destroy()
+            handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            formatAdapter.destroy()
+
+            // Then
+            verify(showListener, times(1)).onInterstitialAdDisplayFailed(any())
+            verify(showListener, never()).onInterstitialAdHidden()
+            verifyNoMoreInteractions(showListener)
+            verify(ad, times(1)).destroy()
+        }
+    }
+
+    @Test
+    fun `rewarded failed show sends one displayFailed, no hidden, and destroys the ad once`() {
+        mockConstruction(VelocityRewardedAd::class.java) { mock, _ ->
+            `when`(mock.isReady).thenReturn(true)
+        }.use { construction ->
+            // Given — a loaded rewarded ad that MAX shows
+            val formatAdapter =
+                VelocityRewardedFormatAdapter(
+                    ctx = FakeContext(),
+                    rewardSupplier = { mock(MaxReward::class.java) },
+                    configureReward = {},
+                )
+            formatAdapter.load(loadParams(), null, mock(MaxRewardedAdapterListener::class.java))
+            val ad = construction.constructed().single()
+            val handler = handlerOf<VelocityRewardedAdListener>(formatAdapter)
+            val showListener = mock(MaxRewardedAdapterListener::class.java)
+            formatAdapter.show(loadParams(), readyActivity(), showListener)
+
+            // When — the SDK reports the failure, then its dismiss ~0.6 s later
+            handler.onAdFailedToShow(mock(VelocityFullscreenAd::class.java), showFailure())
+            verify(ad, times(1)).destroy()
+            handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            formatAdapter.destroy()
+
+            // Then
+            verify(showListener, times(1)).onRewardedAdDisplayFailed(any())
+            verify(showListener, never()).onRewardedAdHidden()
+            verifyNoMoreInteractions(showListener)
+            verify(ad, times(1)).destroy()
+        }
+    }
+
+    @Test
+    fun `interstitial normal show sends displayed then hidden and destroys the ad once`() {
+        mockConstruction(VelocityInterstitialAd::class.java) { mock, _ ->
+            `when`(mock.isReady).thenReturn(true)
+        }.use { construction ->
+            val formatAdapter = VelocityInterstitialFormatAdapter(FakeContext())
+            formatAdapter.load(loadParams(), null, mock(MaxInterstitialAdapterListener::class.java))
+            val ad = construction.constructed().single()
+            val handler = handlerOf<VelocityInterstitialAdListener>(formatAdapter)
+            val showListener = mock(MaxInterstitialAdapterListener::class.java)
+            formatAdapter.show(loadParams(), readyActivity(), showListener)
+
+            handler.onAdShown(mock(VelocityFullscreenAd::class.java))
+            handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            formatAdapter.destroy()
+
+            val order = inOrder(showListener)
+            order.verify(showListener).onInterstitialAdDisplayed()
+            order.verify(showListener).onInterstitialAdHidden()
+            verifyNoMoreInteractions(showListener)
+            verify(ad, times(1)).destroy()
+        }
+    }
+
+    @Test
+    fun `rewarded normal show sends displayed then hidden and destroys the ad once`() {
+        mockConstruction(VelocityRewardedAd::class.java) { mock, _ ->
+            `when`(mock.isReady).thenReturn(true)
+        }.use { construction ->
+            val formatAdapter =
+                VelocityRewardedFormatAdapter(
+                    ctx = FakeContext(),
+                    rewardSupplier = { mock(MaxReward::class.java) },
+                    configureReward = {},
+                )
+            formatAdapter.load(loadParams(), null, mock(MaxRewardedAdapterListener::class.java))
+            val ad = construction.constructed().single()
+            val handler = handlerOf<VelocityRewardedAdListener>(formatAdapter)
+            val showListener = mock(MaxRewardedAdapterListener::class.java)
+            formatAdapter.show(loadParams(), readyActivity(), showListener)
+
+            handler.onAdShown(mock(VelocityFullscreenAd::class.java))
+            handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            formatAdapter.destroy()
+
+            val order = inOrder(showListener)
+            order.verify(showListener).onRewardedAdDisplayed()
+            order.verify(showListener).onRewardedAdHidden()
+            verifyNoMoreInteractions(showListener)
+            verify(ad, times(1)).destroy()
+        }
+    }
+
+    @Test
+    fun `interstitial dismissed before shown sends one displayFailed and destroys the ad once`() {
+        mockConstruction(VelocityInterstitialAd::class.java) { mock, _ ->
+            `when`(mock.isReady).thenReturn(true)
+        }.use { construction ->
+            val formatAdapter = VelocityInterstitialFormatAdapter(FakeContext())
+            formatAdapter.load(loadParams(), null, mock(MaxInterstitialAdapterListener::class.java))
+            val ad = construction.constructed().single()
+            val handler = handlerOf<VelocityInterstitialAdListener>(formatAdapter)
+            val showListener = mock(MaxInterstitialAdapterListener::class.java)
+            formatAdapter.show(loadParams(), readyActivity(), showListener)
+
+            handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            handler.onAdShown(mock(VelocityFullscreenAd::class.java))
+            formatAdapter.destroy()
+
+            verify(showListener, times(1)).onInterstitialAdDisplayFailed(any())
+            verifyNoMoreInteractions(showListener)
+            verify(ad, times(1)).destroy()
         }
     }
 }

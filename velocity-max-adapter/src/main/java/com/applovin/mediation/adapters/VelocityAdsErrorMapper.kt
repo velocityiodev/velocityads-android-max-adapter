@@ -6,6 +6,17 @@ import io.velocityads.sdk.models.VelocityAdsErrorCode
 
 internal object VelocityAdsErrorMapper {
     /**
+     * Sent as `displayFailed` when the SDK reports a dismiss for an ad that was never displayed,
+     * for example when the host activity is destroyed before the ad appears. MAX never saw
+     * `displayed`, so `hidden` would be out of order; a display failure closes the show attempt.
+     */
+    fun closedBeforeDisplayedError(): MaxAdapterError =
+        MaxAdapterError(
+            MaxAdapterError.ERROR_CODE_AD_DISPLAY_FAILED,
+            "Ad was closed before it was displayed",
+        )
+
+    /**
      * Maps a [VelocityAdsError] to the closest [MaxAdapterError], passing the Velocity
      * code and message through as the third-party SDK error so both stay visible in
      * MAX logs and error reports.

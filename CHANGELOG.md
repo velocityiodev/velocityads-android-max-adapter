@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0.0] - Unreleased
+
+### Fixed
+
+* When an interstitial or rewarded ad fails to show, MAX now receives only the display failure. Before, MAX also received a hidden callback shortly after, so the app could see "hidden" after "failed to display". The ad is now destroyed when the show fails.
+* If an interstitial or rewarded ad is closed before it was displayed, MAX now receives a display failure instead of a hidden callback.
+
 ## [0.14.0.0] - 2026-12-14
 
 ### Changed

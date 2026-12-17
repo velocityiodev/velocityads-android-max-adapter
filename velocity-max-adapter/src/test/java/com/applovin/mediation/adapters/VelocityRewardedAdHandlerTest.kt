@@ -7,12 +7,16 @@ import io.velocityads.sdk.models.VelocityAdsError
 import io.velocityads.sdk.models.VelocityAdsErrorCode
 import io.velocityads.sdk.models.VelocityFullscreenAd
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoMoreInteractions
 
@@ -149,18 +153,158 @@ class VelocityRewardedAdHandlerTest {
         assertEquals(50, rewardCaptor.value.amount)
     }
 
+    // ========== Terminal callbacks (VLC-3485) ==========
+
     @Test
-    fun `onAdDismissed forwards to onRewardedAdHidden and invokes onDismissed exactly once`() {
+    fun `normal show forwards displayed, click, then hidden and finishes once`() {
         // Given
-        var dismissedCount = 0
-        val handler = VelocityRewardedAdHandler(loadListener, onDismissed = { dismissedCount++ })
+        var finishedCount = 0
+        val handler = VelocityRewardedAdHandler(loadListener, onFinished = { finishedCount++ })
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
 
         // When
+        handler.onAdShown(ad)
+        handler.onAdImpression(ad)
+        handler.onAdClicked(ad)
+        handler.onUserRewarded(ad)
         handler.onAdDismissed(ad)
 
         // Then
-        verify(loadListener).onRewardedAdHidden()
-        assertTrue(dismissedCount == 1, "onDismissed should be invoked exactly once")
+        val order = inOrder(showListener)
+        order.verify(showListener).onRewardedAdDisplayed()
+        order.verify(showListener).onRewardedAdClicked()
+        order.verify(showListener).onUserRewarded(any())
+        order.verify(showListener).onRewardedAdHidden()
+        verifyNoMoreInteractions(showListener)
+        assertEquals(1, finishedCount)
+        assertEquals(FullscreenAdState.TERMINATED, handler.state)
+    }
+
+    @Test
+    fun `failed show forwards exactly one displayFailed and drops the later dismiss`() {
+        // Given — the SDK reports a show failure, then its guaranteed dismiss
+        var finishedCount = 0
+        val handler = VelocityRewardedAdHandler(loadListener, onFinished = { finishedCount++ })
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
+
+        // When
+        handler.onAdFailedToShow(ad, VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "boom"))
+        handler.onAdDismissed(ad)
+
+        // Then
+        val errorCaptor = ArgumentCaptor.forClass(MaxAdapterError::class.java)
+        verify(showListener, times(1)).onRewardedAdDisplayFailed(errorCaptor.capture())
+        assertEquals(MaxAdapterError.INTERNAL_ERROR.code, errorCaptor.value.code)
+        verify(showListener, never()).onRewardedAdHidden()
+        verifyNoMoreInteractions(showListener)
+        assertEquals(1, finishedCount, "onFinished should run once, on the failure")
+    }
+
+    @Test
+    fun `dismiss without shown forwards one displayFailed instead of hidden`() {
+        // Given — the host closed the ad before the SDK reported shown
+        var finishedCount = 0
+        val handler = VelocityRewardedAdHandler(loadListener, onFinished = { finishedCount++ })
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
+
+        // When
+        handler.onAdDismissed(ad)
+        handler.onAdDismissed(ad)
+
+        // Then
+        val errorCaptor = ArgumentCaptor.forClass(MaxAdapterError::class.java)
+        verify(showListener, times(1)).onRewardedAdDisplayFailed(errorCaptor.capture())
+        assertEquals(MaxAdapterError.AD_DISPLAY_FAILED.code, errorCaptor.value.code)
+        verify(showListener, never()).onRewardedAdHidden()
+        verifyNoMoreInteractions(showListener)
+        assertEquals(1, finishedCount)
+    }
+
+    @Test
+    fun `callbacks after a failed show are ignored`() {
+        // Given
+        val handler = VelocityRewardedAdHandler(loadListener)
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
+        handler.onAdFailedToShow(ad, VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "boom"))
+
+        // When — late callbacks for the same ad
+        handler.onAdShown(ad)
+        handler.onAdClicked(ad)
+        handler.onUserRewarded(ad)
+        handler.onAdFailedToShow(ad, VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "again"))
+        handler.onAdDismissed(ad)
+
+        // Then
+        verify(showListener, times(1)).onRewardedAdDisplayFailed(any())
+        verifyNoMoreInteractions(showListener)
+    }
+
+    @Test
+    fun `callbacks after hidden are ignored`() {
+        // Given
+        var finishedCount = 0
+        val handler = VelocityRewardedAdHandler(loadListener, onFinished = { finishedCount++ })
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
+        handler.onAdShown(ad)
+        handler.onAdDismissed(ad)
+
+        // When
+        handler.onAdShown(ad)
+        handler.onAdClicked(ad)
+        handler.onUserRewarded(ad)
+        handler.onAdFailedToShow(ad, VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "late"))
+        handler.onAdDismissed(ad)
+
+        // Then
+        verify(showListener, times(1)).onRewardedAdDisplayed()
+        verify(showListener, times(1)).onRewardedAdHidden()
+        verifyNoMoreInteractions(showListener)
+        assertEquals(1, finishedCount)
+    }
+
+    @Test
+    fun `failure reported after displayed is ignored and dismiss still sends hidden`() {
+        // Given
+        val handler = VelocityRewardedAdHandler(loadListener)
+        val showListener = mock(MaxRewardedAdapterListener::class.java)
+        handler.onAdLoaded(ad)
+        handler.attachShowListener(showListener)
+        handler.onAdShown(ad)
+
+        // When
+        handler.onAdFailedToShow(ad, VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "late"))
+        handler.onAdDismissed(ad)
+
+        // Then
+        verify(showListener).onRewardedAdDisplayed()
+        verify(showListener).onRewardedAdHidden()
+        verifyNoMoreInteractions(showListener)
+    }
+
+    @Test
+    fun `isShowInProgress is true from show request until the terminal callback`() {
+        // Given
+        val handler = VelocityRewardedAdHandler(loadListener)
+        handler.onAdLoaded(ad)
+        assertFalse(handler.isShowInProgress)
+
+        // When / Then
+        handler.attachShowListener(mock(MaxRewardedAdapterListener::class.java))
+        assertTrue(handler.isShowInProgress)
+        handler.onAdShown(ad)
+        assertTrue(handler.isShowInProgress)
+        handler.onAdDismissed(ad)
+        assertFalse(handler.isShowInProgress)
     }
 
     // ========== Show-listener swap ==========

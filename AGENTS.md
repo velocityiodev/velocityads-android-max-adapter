@@ -56,6 +56,7 @@ velocityads-android-max-adapter/
 │       ├── VelocityBannerFormatAdapter.kt
 │       ├── VelocityInterstitialAdHandler.kt    # Translates Velocity callbacks → MAX interstitial
 │       ├── VelocityRewardedAdHandler.kt        # Translates Velocity callbacks → MAX rewarded
+│       ├── FullscreenAdState.kt                # Per-ad state: one terminal MAX callback per show
 │       ├── VelocityBannerAdHandler.kt          # Manages banner load + translates callbacks
 │       ├── VelocityAdsErrorMapper.kt           # Maps VelocityAdsError → MaxAdapterError
 │       └── InitCoalescer.kt                    # Coalesces concurrent init attempts

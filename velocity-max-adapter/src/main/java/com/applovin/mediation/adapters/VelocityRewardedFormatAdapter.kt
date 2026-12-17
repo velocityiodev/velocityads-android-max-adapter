@@ -65,15 +65,16 @@ internal class VelocityRewardedFormatAdapter(
                 VelocityRewardedAdHandler(
                     listener,
                     rewardSupplier = rewardSupplier,
-                    onDismissed = {
-                        // A dismissed ad is spent: destroy it now so the SDK reports
-                        // rv_destroy_api with this ad's request_id and releases what it
-                        // still holds. Dropping the reference alone meant onDestroy() later
-                        // found nothing to destroy (VLC-3335).
+                    onFinished = {
+                        // The show attempt is over (failed to show, or dismissed): the ad is
+                        // spent, so destroy it now. The SDK then reports rv_destroy_api with
+                        // this ad's request_id and releases what it still holds (VLC-3335). The
+                        // handler is already terminal, so anything the SDK still delivers for
+                        // this ad never reaches MAX (VLC-3485).
                         newAd.destroy()
-                        // Clear the ad and its handler together so a dismissed ad does not
-                        // strand a stale handler reference on this adapter. Guarded on
-                        // identity so a newer load cycle's state is never clobbered.
+                        // Clear the ad and its handler together so a spent ad does not strand a
+                        // stale handler reference on this adapter. Guarded on identity so a
+                        // newer load cycle's state is never clobbered.
                         if (ad === newAd) {
                             ad = null
                             handler = null

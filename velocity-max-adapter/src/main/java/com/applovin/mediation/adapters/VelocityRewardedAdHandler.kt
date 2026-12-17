@@ -9,12 +9,16 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
 /**
  * Translates [VelocityRewardedAdListener] callbacks to [MaxRewardedAdapterListener] calls.
  *
+ * MAX gets exactly one terminal callback per show: `displayFailed`, or `displayed` and then
+ * `hidden`. Callbacks the SDK sends after that terminal callback are dropped. See
+ * [FullscreenAdStateMachine].
+ *
  * @param rewardSupplier Supplies the [MaxReward] delivered in [onUserRewarded]. The adapter
  *                       injects [com.applovin.mediation.adapters.MediationAdapterBase.getReward]
  *                       so the publisher's dashboard-configured amount/currency is honored;
  *                       the default falls back to MAX's default reward.
- * @param onDismissed Optional hook invoked after [onAdDismissed] has forwarded to MAX.
- *                    Used by the adapter to release its ad reference once the ad is fully gone.
+ * @param onFinished Invoked once, after the terminal show callback has been forwarded to MAX
+ *                   (failed show or dismiss). Used by the adapter to destroy the spent ad.
  */
 internal class VelocityRewardedAdHandler(
     // Main-thread-confined: MAX and Velocity both deliver all callbacks on the main thread,
@@ -27,18 +31,29 @@ internal class VelocityRewardedAdHandler(
             override fun getAmount(): Int = MaxReward.DEFAULT_AMOUNT
         }
     },
-    private val onDismissed: () -> Unit = {},
+    private val onFinished: () -> Unit = {},
 ) : VelocityRewardedAdListener {
+    private val stateMachine = FullscreenAdStateMachine()
+
+    val state: FullscreenAdState
+        get() = stateMachine.state
+
+    /** `true` from the show request until the terminal show callback has been sent. */
+    val isShowInProgress: Boolean
+        get() = stateMachine.isShowInProgress
+
     /**
-     * Wires the show-time listener so that display callbacks (shown, rewarded, hidden) are
-     * delivered to the listener that MAX provides at show time, which may differ from the
-     * load-time listener.
+     * Marks the show as requested and wires the show-time listener, so display callbacks
+     * (shown, rewarded, hidden) reach the listener MAX provides at show time, which may differ
+     * from the load-time listener.
      */
     fun attachShowListener(showListener: MaxRewardedAdapterListener) {
         listener = showListener
+        stateMachine.onShowRequested()
     }
 
     override fun onAdLoaded(ad: VelocityFullscreenAd) {
+        if (!stateMachine.onLoaded()) return
         listener.onRewardedAdLoaded()
     }
 
@@ -46,11 +61,12 @@ internal class VelocityRewardedAdHandler(
         ad: VelocityFullscreenAd,
         error: VelocityAdsError,
     ) {
-        val maxError = VelocityAdsErrorMapper.toMaxAdapterError(error)
-        listener.onRewardedAdLoadFailed(maxError)
+        if (!stateMachine.onLoadFailed()) return
+        listener.onRewardedAdLoadFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
     }
 
     override fun onAdShown(ad: VelocityFullscreenAd) {
+        if (!stateMachine.onShown()) return
         listener.onRewardedAdDisplayed()
     }
 
@@ -62,11 +78,13 @@ internal class VelocityRewardedAdHandler(
         ad: VelocityFullscreenAd,
         error: VelocityAdsError,
     ) {
-        val maxError = VelocityAdsErrorMapper.toMaxAdapterError(error)
-        listener.onRewardedAdDisplayFailed(maxError)
+        if (!stateMachine.onFailedToShow()) return
+        listener.onRewardedAdDisplayFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
+        onFinished()
     }
 
     override fun onAdClicked(ad: VelocityFullscreenAd) {
+        if (!stateMachine.allowsEngagement()) return
         listener.onRewardedAdClicked()
     }
 
@@ -75,11 +93,17 @@ internal class VelocityRewardedAdHandler(
      * defaults, or the dashboard-configured reward when the adapter injects `getReward()`.
      */
     override fun onUserRewarded(ad: VelocityFullscreenAd) {
+        if (!stateMachine.allowsEngagement()) return
         listener.onUserRewarded(rewardSupplier())
     }
 
     override fun onAdDismissed(ad: VelocityFullscreenAd) {
-        listener.onRewardedAdHidden()
-        onDismissed()
+        when (stateMachine.onDismissed()) {
+            DismissOutcome.HIDDEN -> listener.onRewardedAdHidden()
+            DismissOutcome.DISPLAY_FAILED ->
+                listener.onRewardedAdDisplayFailed(VelocityAdsErrorMapper.closedBeforeDisplayedError())
+            DismissOutcome.IGNORED -> return
+        }
+        onFinished()
     }
 }

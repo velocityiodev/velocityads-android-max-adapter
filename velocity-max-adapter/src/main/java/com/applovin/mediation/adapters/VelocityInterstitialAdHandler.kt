@@ -8,25 +8,40 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
 /**
  * Translates [VelocityInterstitialAdListener] callbacks to [MaxInterstitialAdapterListener] calls.
  *
- * @param onDismissed Optional hook invoked after [onAdDismissed] has forwarded to MAX.
- *                    Used by the adapter to release its ad reference once the ad is fully gone.
+ * MAX gets exactly one terminal callback per show: `displayFailed`, or `displayed` and then
+ * `hidden`. Callbacks the SDK sends after that terminal callback are dropped. See
+ * [FullscreenAdStateMachine].
+ *
+ * @param onFinished Invoked once, after the terminal show callback has been forwarded to MAX
+ *                   (failed show or dismiss). Used by the adapter to destroy the spent ad.
  */
 internal class VelocityInterstitialAdHandler(
     // Main-thread-confined: MAX and Velocity both deliver all callbacks on the main thread,
     // so no cross-thread visibility guarantee is needed here.
     private var listener: MaxInterstitialAdapterListener,
-    private val onDismissed: () -> Unit = {},
+    private val onFinished: () -> Unit = {},
 ) : VelocityInterstitialAdListener {
+    private val stateMachine = FullscreenAdStateMachine()
+
+    val state: FullscreenAdState
+        get() = stateMachine.state
+
+    /** `true` from the show request until the terminal show callback has been sent. */
+    val isShowInProgress: Boolean
+        get() = stateMachine.isShowInProgress
+
     /**
-     * Wires the show-time listener so that display callbacks (shown, clicked, hidden) are
-     * delivered to the listener that MAX provides at show time, which may differ from the
-     * load-time listener.
+     * Marks the show as requested and wires the show-time listener, so display callbacks
+     * (shown, clicked, hidden) reach the listener MAX provides at show time, which may differ
+     * from the load-time listener.
      */
     fun attachShowListener(showListener: MaxInterstitialAdapterListener) {
         listener = showListener
+        stateMachine.onShowRequested()
     }
 
     override fun onAdLoaded(ad: VelocityFullscreenAd) {
+        if (!stateMachine.onLoaded()) return
         listener.onInterstitialAdLoaded()
     }
 
@@ -34,11 +49,12 @@ internal class VelocityInterstitialAdHandler(
         ad: VelocityFullscreenAd,
         error: VelocityAdsError,
     ) {
-        val maxError = VelocityAdsErrorMapper.toMaxAdapterError(error)
-        listener.onInterstitialAdLoadFailed(maxError)
+        if (!stateMachine.onLoadFailed()) return
+        listener.onInterstitialAdLoadFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
     }
 
     override fun onAdShown(ad: VelocityFullscreenAd) {
+        if (!stateMachine.onShown()) return
         listener.onInterstitialAdDisplayed()
     }
 
@@ -50,16 +66,23 @@ internal class VelocityInterstitialAdHandler(
         ad: VelocityFullscreenAd,
         error: VelocityAdsError,
     ) {
-        val maxError = VelocityAdsErrorMapper.toMaxAdapterError(error)
-        listener.onInterstitialAdDisplayFailed(maxError)
+        if (!stateMachine.onFailedToShow()) return
+        listener.onInterstitialAdDisplayFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
+        onFinished()
     }
 
     override fun onAdClicked(ad: VelocityFullscreenAd) {
+        if (!stateMachine.allowsEngagement()) return
         listener.onInterstitialAdClicked()
     }
 
     override fun onAdDismissed(ad: VelocityFullscreenAd) {
-        listener.onInterstitialAdHidden()
-        onDismissed()
+        when (stateMachine.onDismissed()) {
+            DismissOutcome.HIDDEN -> listener.onInterstitialAdHidden()
+            DismissOutcome.DISPLAY_FAILED ->
+                listener.onInterstitialAdDisplayFailed(VelocityAdsErrorMapper.closedBeforeDisplayedError())
+            DismissOutcome.IGNORED -> return
+        }
+        onFinished()
     }
 }
