@@ -144,7 +144,7 @@ class FullscreenFormatAdapterDismissTest {
     private fun showFailure() = VelocityAdsError(VelocityAdsErrorCode.INTERNAL_ERROR, "show failed")
 
     @Test
-    fun `interstitial failed show sends one displayFailed, no hidden, and destroys the ad once`() {
+    fun `interstitial failed show sends one displayFailed, no hidden, and destroys the ad only on the later dismiss`() {
         mockConstruction(VelocityInterstitialAd::class.java) { mock, _ ->
             `when`(mock.isReady).thenReturn(true)
         }.use { construction ->
@@ -158,8 +158,9 @@ class FullscreenFormatAdapterDismissTest {
 
             // When — the SDK reports the failure, then its dismiss ~0.6 s later
             handler.onAdFailedToShow(mock(VelocityFullscreenAd::class.java), showFailure())
-            verify(ad, times(1)).destroy()
+            verify(ad, never()).destroy()
             handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            verify(ad, times(1)).destroy()
             formatAdapter.destroy()
 
             // Then
@@ -171,7 +172,7 @@ class FullscreenFormatAdapterDismissTest {
     }
 
     @Test
-    fun `rewarded failed show sends one displayFailed, no hidden, and destroys the ad once`() {
+    fun `rewarded failed show sends one displayFailed, no hidden, and destroys the ad only on the later dismiss`() {
         mockConstruction(VelocityRewardedAd::class.java) { mock, _ ->
             `when`(mock.isReady).thenReturn(true)
         }.use { construction ->
@@ -190,8 +191,9 @@ class FullscreenFormatAdapterDismissTest {
 
             // When — the SDK reports the failure, then its dismiss ~0.6 s later
             handler.onAdFailedToShow(mock(VelocityFullscreenAd::class.java), showFailure())
-            verify(ad, times(1)).destroy()
+            verify(ad, never()).destroy()
             handler.onAdDismissed(mock(VelocityFullscreenAd::class.java))
+            verify(ad, times(1)).destroy()
             formatAdapter.destroy()
 
             // Then

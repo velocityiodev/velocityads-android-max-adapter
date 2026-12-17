@@ -17,8 +17,12 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
  *                       injects [com.applovin.mediation.adapters.MediationAdapterBase.getReward]
  *                       so the publisher's dashboard-configured amount/currency is honored;
  *                       the default falls back to MAX's default reward.
- * @param onFinished Invoked once, after the terminal show callback has been forwarded to MAX
- *                   (failed show or dismiss). Used by the adapter to destroy the spent ad.
+ * @param onFinished Invoked once, when the SDK first reports the ad dismissed, after any MAX callback for
+ *                   that dismissal. Used by the adapter to destroy the spent ad. Never invoked
+ *                   on a failed show: destroying there would close a surface that is still on
+ *                   screen and suppress its dismissal. A dismissal that follows a failed show
+ *                   still invokes it, without reaching MAX. A show that fails without opening
+ *                   the ad surface is cleaned up by MAX calling the adapter's `onDestroy()`.
  */
 internal class VelocityRewardedAdHandler(
     // Main-thread-confined: MAX and Velocity both deliver all callbacks on the main thread,
@@ -34,6 +38,7 @@ internal class VelocityRewardedAdHandler(
     private val onFinished: () -> Unit = {},
 ) : VelocityRewardedAdListener {
     private val stateMachine = FullscreenAdStateMachine()
+    private var finished = false
 
     val state: FullscreenAdState
         get() = stateMachine.state
@@ -80,7 +85,6 @@ internal class VelocityRewardedAdHandler(
     ) {
         if (!stateMachine.onFailedToShow()) return
         listener.onRewardedAdDisplayFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
-        onFinished()
     }
 
     override fun onAdClicked(ad: VelocityFullscreenAd) {
@@ -102,8 +106,12 @@ internal class VelocityRewardedAdHandler(
             DismissOutcome.HIDDEN -> listener.onRewardedAdHidden()
             DismissOutcome.DISPLAY_FAILED ->
                 listener.onRewardedAdDisplayFailed(VelocityAdsErrorMapper.closedBeforeDisplayedError())
-            DismissOutcome.IGNORED -> return
+            // A terminal callback was already sent (a failed show): MAX gets nothing more, but
+            // the ad is still released.
+            DismissOutcome.IGNORED -> Unit
         }
+        if (finished) return
+        finished = true
         onFinished()
     }
 }

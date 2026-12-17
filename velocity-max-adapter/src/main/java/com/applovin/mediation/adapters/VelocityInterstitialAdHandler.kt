@@ -12,8 +12,12 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
  * `hidden`. Callbacks the SDK sends after that terminal callback are dropped. See
  * [FullscreenAdStateMachine].
  *
- * @param onFinished Invoked once, after the terminal show callback has been forwarded to MAX
- *                   (failed show or dismiss). Used by the adapter to destroy the spent ad.
+ * @param onFinished Invoked once, when the SDK first reports the ad dismissed, after any MAX callback for
+ *                   that dismissal. Used by the adapter to destroy the spent ad. Never invoked
+ *                   on a failed show: destroying there would close a surface that is still on
+ *                   screen and suppress its dismissal. A dismissal that follows a failed show
+ *                   still invokes it, without reaching MAX. A show that fails without opening
+ *                   the ad surface is cleaned up by MAX calling the adapter's `onDestroy()`.
  */
 internal class VelocityInterstitialAdHandler(
     // Main-thread-confined: MAX and Velocity both deliver all callbacks on the main thread,
@@ -22,6 +26,7 @@ internal class VelocityInterstitialAdHandler(
     private val onFinished: () -> Unit = {},
 ) : VelocityInterstitialAdListener {
     private val stateMachine = FullscreenAdStateMachine()
+    private var finished = false
 
     val state: FullscreenAdState
         get() = stateMachine.state
@@ -68,7 +73,6 @@ internal class VelocityInterstitialAdHandler(
     ) {
         if (!stateMachine.onFailedToShow()) return
         listener.onInterstitialAdDisplayFailed(VelocityAdsErrorMapper.toMaxAdapterError(error))
-        onFinished()
     }
 
     override fun onAdClicked(ad: VelocityFullscreenAd) {
@@ -81,8 +85,12 @@ internal class VelocityInterstitialAdHandler(
             DismissOutcome.HIDDEN -> listener.onInterstitialAdHidden()
             DismissOutcome.DISPLAY_FAILED ->
                 listener.onInterstitialAdDisplayFailed(VelocityAdsErrorMapper.closedBeforeDisplayedError())
-            DismissOutcome.IGNORED -> return
+            // A terminal callback was already sent (a failed show): MAX gets nothing more, but
+            // the ad is still released.
+            DismissOutcome.IGNORED -> Unit
         }
+        if (finished) return
+        finished = true
         onFinished()
     }
 }

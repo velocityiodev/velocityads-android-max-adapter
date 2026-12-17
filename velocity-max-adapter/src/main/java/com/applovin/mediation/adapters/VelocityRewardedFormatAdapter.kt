@@ -66,7 +66,7 @@ internal class VelocityRewardedFormatAdapter(
                     listener,
                     rewardSupplier = rewardSupplier,
                     onFinished = {
-                        // The show attempt is over (failed to show, or dismissed): the ad is
+                        // The ad was dismissed (never called on a failed show): the ad is
                         // spent, so destroy it now. The SDK then reports rv_destroy_api with
                         // this ad's request_id and releases what it still holds (VLC-3335). The
                         // handler is already terminal, so anything the SDK still delivers for
