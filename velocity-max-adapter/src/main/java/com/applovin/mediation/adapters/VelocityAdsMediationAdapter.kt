@@ -80,7 +80,7 @@ class VelocityAdsMediationAdapter(
         }
 
         /**
-         * Mediation name reported to the Velocity SDK via [VelocityAdsMediationBridge].
+         * Mediation name reported to the Velocity SDK.
          * Owned by this adapter — the SDK accepts any lowercase canonical string.
          */
         private const val MEDIATION_NAME = "max"
@@ -144,6 +144,16 @@ class VelocityAdsMediationAdapter(
         // Identify the mediation environment before SDK init so the very first
         // request and event carry it.
         forwardMediationInfo()
+        val appContext = applicationContext
+        if (appContext != null) {
+            try {
+                MaxRevenueSource.register(appContext)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Could not start collecting revenue events", t)
+            }
+        } else {
+            Log.w(TAG, "No application context; revenue events will not be collected")
+        }
         // Forward privacy signals before the fast-path return so consent is always
         // up-to-date even when the SDK was pre-initialised by the host app.
         forwardPrivacySettings()

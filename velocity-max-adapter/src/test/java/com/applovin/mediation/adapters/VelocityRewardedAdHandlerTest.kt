@@ -10,12 +10,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoMoreInteractions
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class VelocityRewardedAdHandlerTest {
     private lateinit var loadListener: MaxRewardedAdapterListener
     private lateinit var ad: VelocityFullscreenAd
@@ -181,5 +187,55 @@ class VelocityRewardedAdHandlerTest {
         verify(showListener).onRewardedAdHidden()
         verify(loadListener, never()).onRewardedAdDisplayed()
         verify(loadListener, never()).onRewardedAdHidden()
+    }
+
+    // ========== MAX callbacks, display report ==========
+
+    @Test
+    fun `loaded and displayed send MAX no extra info`() {
+        val handler = VelocityRewardedAdHandler(loadListener, bridge = RecordingMediationBridge())
+
+        handler.onAdLoaded(ad)
+        handler.onAdShown(ad)
+
+        verify(loadListener).onRewardedAdLoaded()
+        verify(loadListener).onRewardedAdDisplayed()
+        verifyNoMoreInteractions(loadListener)
+    }
+
+    @Test
+    fun `display is reported to the bridge before MAX's displayed callback`() {
+        val bridge = RecordingMediationBridge()
+        doAnswer { bridge.events += "max_displayed" }.`when`(loadListener).onRewardedAdDisplayed()
+        val handler = VelocityRewardedAdHandler(loadListener, maxAdUnitId = "max-unit", bridge = bridge)
+
+        handler.onAdShown(ad)
+
+        assertEquals(listOf("reportDisplay:max-unit", "max_displayed"), bridge.events)
+    }
+
+    @Test
+    fun `blank or null MAX ad unit skips the display report but still calls MAX's displayed callback`() {
+        for (unit in listOf(null, "", "  ")) {
+            val bridge = RecordingMediationBridge()
+            val listener = mock(MaxRewardedAdapterListener::class.java)
+            val handler = VelocityRewardedAdHandler(listener, maxAdUnitId = unit, bridge = bridge)
+
+            handler.onAdShown(ad)
+
+            assertTrue(bridge.events.isEmpty(), "unit=$unit events=${bridge.events}")
+            verify(listener).onRewardedAdDisplayed()
+        }
+    }
+
+    @Test
+    fun `MAX callbacks still fire when the real bridge fails on the ad`() {
+        val handler = VelocityRewardedAdHandler(loadListener, maxAdUnitId = "max-unit", bridge = DefaultMediationBridgeCalls)
+
+        handler.onAdLoaded(ad)
+        handler.onAdShown(ad)
+
+        verify(loadListener).onRewardedAdLoaded()
+        verify(loadListener).onRewardedAdDisplayed()
     }
 }

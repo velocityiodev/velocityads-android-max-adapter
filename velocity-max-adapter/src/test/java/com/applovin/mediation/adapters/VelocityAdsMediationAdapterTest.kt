@@ -11,6 +11,9 @@ import com.applovin.mediation.adapter.listeners.MaxRewardedAdapterListener
 import com.applovin.mediation.adapter.parameters.MaxAdapterInitializationParameters
 import com.applovin.mediation.adapter.parameters.MaxAdapterResponseParameters
 import com.applovin.sdk.AppLovinSdk
+import io.velocityads.sdk.models.VelocityBannerAd
+import io.velocityads.sdk.models.VelocityInterstitialAd
+import io.velocityads.sdk.models.VelocityRewardedAd
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.junit.After
@@ -19,9 +22,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
+import org.mockito.Mockito.withSettings
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -444,5 +449,122 @@ class VelocityAdsMediationAdapterTest {
 
         // Then
         verify(listener).onInterstitialAdLoadFailed(MaxAdapterError.NOT_INITIALIZED)
+    }
+
+    // ========== Load — MAX ad unit to Velocity placement ==========
+
+    /** Context that reports "SDK not initialized" so a load stops before the Velocity ad load starts. */
+    private val notInitializedContext =
+        object : FormatAdapterContext {
+            override val isDestroyed = false
+
+            override fun ensureInitialized(
+                parameters: MaxAdapterResponseParameters,
+                onReady: (Boolean) -> Unit,
+            ) = onReady(false)
+
+            override fun forwardPrivacySettings() = Unit
+        }
+
+    private fun paramsWithMaxUnit(maxUnit: String?): MaxAdapterResponseParameters {
+        val params = mockLoadParams(adUnitId = "velocity-placement")
+        `when`(params.getAdUnitId()).thenReturn(maxUnit)
+        return params
+    }
+
+    /** Context whose SDK is initialized, so a load goes on to start the Velocity ad load. */
+    private val initializedContext =
+        object : FormatAdapterContext {
+            override val isDestroyed = false
+
+            override fun ensureInitialized(
+                parameters: MaxAdapterResponseParameters,
+                onReady: (Boolean) -> Unit,
+            ) = onReady(true)
+
+            override fun forwardPrivacySettings() = Unit
+        }
+
+    /** Construction mock whose `load` call is appended to the bridge's event list. */
+    private fun <T> recordingLoads(
+        type: Class<T>,
+        bridge: RecordingMediationBridge,
+    ) = mockConstruction(type) { _ ->
+        withSettings().defaultAnswer { invocation ->
+            if (invocation.method.name == "load") bridge.events += "load"
+            null
+        }
+    }
+
+    private val placementThenLoad = listOf("recordPlacement:max-unit->velocity-placement", "load")
+
+    @Test
+    fun `load that fails to initialize records no placement`() {
+        val bridge = RecordingMediationBridge()
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+
+        VelocityInterstitialFormatAdapter(notInitializedContext, bridge)
+            .load(paramsWithMaxUnit("max-unit"), null, mock(MaxInterstitialAdapterListener::class.java))
+        VelocityRewardedFormatAdapter(notInitializedContext, { throw AssertionError() }, {}, bridge)
+            .load(paramsWithMaxUnit("max-unit"), null, mock(MaxRewardedAdapterListener::class.java))
+        VelocityBannerFormatAdapter(notInitializedContext, bridge)
+            .load(paramsWithMaxUnit("max-unit"), MaxAdFormat.BANNER, activity, mock(MaxAdViewAdapterListener::class.java))
+
+        assertEquals(emptyList<String>(), bridge.events)
+    }
+
+    @Test
+    fun `interstitial records MAX ad unit to Velocity placement right before the ad load starts`() {
+        val bridge = RecordingMediationBridge()
+
+        recordingLoads(VelocityInterstitialAd::class.java, bridge).use {
+            VelocityInterstitialFormatAdapter(initializedContext, bridge)
+                .load(paramsWithMaxUnit("max-unit"), null, mock(MaxInterstitialAdapterListener::class.java))
+        }
+
+        assertEquals(placementThenLoad, bridge.events)
+    }
+
+    @Test
+    fun `rewarded records MAX ad unit to Velocity placement right before the ad load starts`() {
+        val bridge = RecordingMediationBridge()
+
+        recordingLoads(VelocityRewardedAd::class.java, bridge).use {
+            VelocityRewardedFormatAdapter(initializedContext, { throw AssertionError() }, {}, bridge)
+                .load(paramsWithMaxUnit("max-unit"), null, mock(MaxRewardedAdapterListener::class.java))
+        }
+
+        assertEquals(placementThenLoad, bridge.events)
+    }
+
+    @Test
+    fun `banner records MAX ad unit to Velocity placement right before the ad load starts`() {
+        val bridge = RecordingMediationBridge()
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+
+        recordingLoads(VelocityBannerAd::class.java, bridge).use {
+            VelocityBannerFormatAdapter(initializedContext, bridge)
+                .load(paramsWithMaxUnit("max-unit"), MaxAdFormat.BANNER, activity, mock(MaxAdViewAdapterListener::class.java))
+        }
+
+        assertEquals(placementThenLoad, bridge.events)
+    }
+
+    @Test
+    fun `load without a MAX ad unit records no placement and without a placement loads nothing`() {
+        val bridge = RecordingMediationBridge()
+        val format = VelocityInterstitialFormatAdapter(initializedContext, bridge)
+        val listener = mock(MaxInterstitialAdapterListener::class.java)
+
+        recordingLoads(VelocityInterstitialAd::class.java, bridge).use {
+            format.load(paramsWithMaxUnit(null), null, listener)
+            format.load(paramsWithMaxUnit(" "), null, listener)
+            assertEquals(listOf("load", "load"), bridge.events)
+
+            bridge.events.clear()
+            format.load(mockLoadParams(adUnitId = null).also { `when`(it.getAdUnitId()).thenReturn("max-unit") }, null, listener)
+        }
+
+        assertEquals(emptyList<String>(), bridge.events)
     }
 }

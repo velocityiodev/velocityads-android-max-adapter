@@ -23,6 +23,7 @@ internal class VelocityRewardedFormatAdapter(
     private val ctx: FormatAdapterContext,
     private val rewardSupplier: () -> MaxReward,
     private val configureReward: (MaxAdapterResponseParameters) -> Unit,
+    private val bridge: MediationBridgeCalls = DefaultMediationBridgeCalls,
 ) {
     companion object {
         private const val TAG = "VelocityAdsAdapter"
@@ -65,6 +66,8 @@ internal class VelocityRewardedFormatAdapter(
                 VelocityRewardedAdHandler(
                     listener,
                     rewardSupplier = rewardSupplier,
+                    maxAdUnitId = parameters.adUnitId,
+                    bridge = bridge,
                     onDismissed = {
                         // A dismissed ad is spent: destroy it now so the SDK reports
                         // rv_destroy_api with this ad's request_id and releases what it
@@ -81,6 +84,7 @@ internal class VelocityRewardedFormatAdapter(
                     },
                 )
             handler = newHandler
+            parameters.adUnitId.takeUnless { it.isNullOrBlank() }?.let { bridge.recordPlacement(it, adUnitId) }
             newAd.load(newHandler)
         }
     }

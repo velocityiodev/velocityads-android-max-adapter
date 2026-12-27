@@ -13,6 +13,7 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
  *                       injects [com.applovin.mediation.adapters.MediationAdapterBase.getReward]
  *                       so the publisher's dashboard-configured amount/currency is honored;
  *                       the default falls back to MAX's default reward.
+ * @param maxAdUnitId The MAX ad unit id; null or blank skips the display report to the SDK.
  * @param onDismissed Optional hook invoked after [onAdDismissed] has forwarded to MAX.
  *                    Used by the adapter to release its ad reference once the ad is fully gone.
  */
@@ -28,6 +29,8 @@ internal class VelocityRewardedAdHandler(
         }
     },
     private val onDismissed: () -> Unit = {},
+    private val maxAdUnitId: String? = null,
+    private val bridge: MediationBridgeCalls = DefaultMediationBridgeCalls,
 ) : VelocityRewardedAdListener {
     /**
      * Wires the show-time listener so that display callbacks (shown, rewarded, hidden) are
@@ -51,6 +54,8 @@ internal class VelocityRewardedAdHandler(
     }
 
     override fun onAdShown(ad: VelocityFullscreenAd) {
+        // Order pinned by tests; do not reorder.
+        if (!maxAdUnitId.isNullOrBlank()) bridge.reportDisplay(maxAdUnitId, ad)
         listener.onRewardedAdDisplayed()
     }
 

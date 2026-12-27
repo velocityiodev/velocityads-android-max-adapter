@@ -13,10 +13,13 @@ import io.velocityads.sdk.models.VelocityBannerAd
 import io.velocityads.sdk.models.VelocityBannerAdSize
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
+import org.mockito.ArgumentMatchers.any
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
@@ -37,7 +40,7 @@ class VelocityBannerAdHandlerTest {
     fun setUp() {
         listener = mock(MaxAdViewAdapterListener::class.java)
         activity = Robolectric.buildActivity(Activity::class.java).get()
-        handler = VelocityBannerAdHandler()
+        handler = VelocityBannerAdHandler(bridge = RecordingMediationBridge())
     }
 
     private fun parameters(
@@ -232,5 +235,61 @@ class VelocityBannerAdHandlerTest {
         // When / Then — no interactions with the listener
         handler.destroy()
         verifyNoInteractions(listener)
+    }
+
+    // ========== MAX callbacks, display report ==========
+
+    @Test
+    fun `loaded and displayed send MAX no extra info`() {
+        val view = VelocityBannerAdView(activity)
+        val h = VelocityBannerAdHandler(bridge = RecordingMediationBridge())
+        val velocityListener = h.createListener(view, listener)
+
+        velocityListener.onAdLoaded(mock(VelocityBannerAd::class.java))
+        velocityListener.onAdImpression(mock(VelocityBannerAd::class.java))
+
+        verify(listener).onAdViewAdLoaded(view)
+        verify(listener).onAdViewAdDisplayed()
+        verify(listener, never()).onAdViewAdLoaded(org.mockito.ArgumentMatchers.eq(view), any(Bundle::class.java))
+        verify(listener, never()).onAdViewAdDisplayed(any(Bundle::class.java))
+    }
+
+    @Test
+    fun `display is reported to the bridge before MAX's displayed callback`() {
+        val view = VelocityBannerAdView(activity)
+        val bridge = RecordingMediationBridge()
+        doAnswer { bridge.events += "max_displayed" }.`when`(listener).onAdViewAdDisplayed()
+        val h = VelocityBannerAdHandler(maxAdUnitId = "max-unit", bridge = bridge)
+
+        h.createListener(view, listener).onAdImpression(mock(VelocityBannerAd::class.java))
+
+        assertEquals(listOf("reportDisplay:max-unit", "max_displayed"), bridge.events)
+    }
+
+    @Test
+    fun `blank or null MAX ad unit skips the display report but still calls MAX's displayed callback`() {
+        val view = VelocityBannerAdView(activity)
+        for (unit in listOf(null, "", "  ")) {
+            val bridge = RecordingMediationBridge()
+            val h = VelocityBannerAdHandler(maxAdUnitId = unit, bridge = bridge)
+
+            h.createListener(view, listener).onAdImpression(mock(VelocityBannerAd::class.java))
+
+            assertTrue(bridge.events.isEmpty(), "unit=$unit")
+        }
+        verify(listener, org.mockito.Mockito.times(3)).onAdViewAdDisplayed()
+    }
+
+    @Test
+    fun `MAX callbacks still fire when the real bridge fails on the ad`() {
+        val view = VelocityBannerAdView(activity)
+        val h = VelocityBannerAdHandler(maxAdUnitId = "max-unit", bridge = DefaultMediationBridgeCalls)
+        val velocityListener = h.createListener(view, listener)
+
+        velocityListener.onAdLoaded(mock(VelocityBannerAd::class.java))
+        velocityListener.onAdImpression(mock(VelocityBannerAd::class.java))
+
+        verify(listener).onAdViewAdLoaded(view)
+        verify(listener).onAdViewAdDisplayed()
     }
 }

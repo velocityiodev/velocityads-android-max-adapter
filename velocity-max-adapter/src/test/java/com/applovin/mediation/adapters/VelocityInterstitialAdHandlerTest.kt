@@ -9,12 +9,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.ArgumentCaptor
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoMoreInteractions
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28])
 class VelocityInterstitialAdHandlerTest {
     private lateinit var loadListener: MaxInterstitialAdapterListener
     private lateinit var ad: VelocityFullscreenAd
@@ -147,5 +153,55 @@ class VelocityInterstitialAdHandlerTest {
         verify(loadListener, never()).onInterstitialAdDisplayed()
         verify(loadListener, never()).onInterstitialAdClicked()
         verify(loadListener, never()).onInterstitialAdHidden()
+    }
+
+    // ========== MAX callbacks, display report ==========
+
+    @Test
+    fun `loaded and displayed send MAX no extra info`() {
+        val handler = VelocityInterstitialAdHandler(loadListener, bridge = RecordingMediationBridge())
+
+        handler.onAdLoaded(ad)
+        handler.onAdShown(ad)
+
+        verify(loadListener).onInterstitialAdLoaded()
+        verify(loadListener).onInterstitialAdDisplayed()
+        verifyNoMoreInteractions(loadListener)
+    }
+
+    @Test
+    fun `display is reported to the bridge before MAX's displayed callback`() {
+        val bridge = RecordingMediationBridge()
+        doAnswer { bridge.events += "max_displayed" }.`when`(loadListener).onInterstitialAdDisplayed()
+        val handler = VelocityInterstitialAdHandler(loadListener, maxAdUnitId = "max-unit", bridge = bridge)
+
+        handler.onAdShown(ad)
+
+        assertEquals(listOf("reportDisplay:max-unit", "max_displayed"), bridge.events)
+    }
+
+    @Test
+    fun `blank or null MAX ad unit skips the display report but still calls MAX's displayed callback`() {
+        for (unit in listOf(null, "", "  ")) {
+            val bridge = RecordingMediationBridge()
+            val listener = mock(MaxInterstitialAdapterListener::class.java)
+            val handler = VelocityInterstitialAdHandler(listener, maxAdUnitId = unit, bridge = bridge)
+
+            handler.onAdShown(ad)
+
+            assertTrue(bridge.events.isEmpty(), "unit=$unit events=${bridge.events}")
+            verify(listener).onInterstitialAdDisplayed()
+        }
+    }
+
+    @Test
+    fun `MAX callbacks still fire when the real bridge fails on the ad`() {
+        val handler = VelocityInterstitialAdHandler(loadListener, maxAdUnitId = "max-unit", bridge = DefaultMediationBridgeCalls)
+
+        handler.onAdLoaded(ad)
+        handler.onAdShown(ad)
+
+        verify(loadListener).onInterstitialAdLoaded()
+        verify(loadListener).onInterstitialAdDisplayed()
     }
 }
