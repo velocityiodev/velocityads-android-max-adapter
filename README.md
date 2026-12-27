@@ -20,7 +20,7 @@ This library is the official AppLovin MAX **custom-network adapter** for the Vel
 |---|---|
 | Android | API 24 (Android 7.0) |
 | AppLovin MAX SDK | 13.x |
-| Velocity Ads SDK | 0.14.0 |
+| Velocity Ads SDK | 0.15.0 |
 | Kotlin | 2.0+ |
 
 ---
@@ -36,10 +36,10 @@ dependencies {
     implementation 'com.applovin:applovin-sdk:13.0.1'
 
     // Velocity Ads SDK
-    implementation 'io.velocity:ads-sdk:0.14.0'
+    implementation 'io.velocity:ads-sdk:0.15.0'
 
     // Velocity Ads MAX Adapter
-    implementation 'io.velocity:max-mediation:0.14.0.0'
+    implementation 'io.velocity:max-mediation:0.15.0.0'
 }
 ```
 
@@ -93,6 +93,12 @@ The adapter automatically forwards the device's AppLovin privacy state to the Ve
 | `AppLovinPrivacySettings.isDoNotSell(context)` (forwarded only when `isDoNotSellSet` is `true`) | `VelocityAds.setDoNotSell(Boolean)` – `true` = opt-out (CCPA) |
 
 No additional integration is required in your app beyond the standard AppLovin privacy setup. A signal that has not been set is not forwarded, and the Velocity SDK retains its previous value. Privacy is forwarded at initialization (before the SDK boots) and on every ad load, so mid-session consent changes propagate on the next request.
+
+---
+
+## Impression-level revenue
+
+When enabled by Velocity, the adapter reads MAX impression-level revenue events for every ad MAX shows, whichever network served it, and reports them to Velocity.
 
 ---
 

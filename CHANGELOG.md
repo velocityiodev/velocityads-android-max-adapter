@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.15.0.0] - 2026-12-27
+
+### Added
+
+* When enabled by Velocity, the adapter reads MAX impression-level revenue events for every ad MAX shows, whichever network served it, and reports them to Velocity.
+
+### Changed
+
+* Wraps Velocity Ads Android SDK 0.15.0.
+
 ## [0.14.0.0] - 2026-12-14
 
 ### Changed

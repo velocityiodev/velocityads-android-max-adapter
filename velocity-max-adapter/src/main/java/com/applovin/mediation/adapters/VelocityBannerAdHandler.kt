@@ -18,7 +18,10 @@ import io.velocityads.sdk.models.VelocityBannerAdSize
  * Translates [VelocityBannerAdListener] callbacks to [MaxAdViewAdapterListener] calls and
  * manages the [VelocityBannerAd] / [VelocityBannerAdView] lifecycle.
  */
-internal class VelocityBannerAdHandler {
+internal class VelocityBannerAdHandler(
+    private val maxAdUnitId: String? = null,
+    private val bridge: MediationBridgeCalls = DefaultMediationBridgeCalls,
+) {
     companion object {
         private const val TAG = "VelocityAdsAdapter"
 
@@ -127,7 +130,11 @@ internal class VelocityBannerAdHandler {
             // onAdViewAdDisplayed IS the display/impression signal for banners. We emit it on
             // Velocity's MRC impression (≥ 50% visible for ≥ 1s) rather than on load so MAX's
             // impression is viewability-gated and matches Velocity's own accounting.
-            override fun onAdImpression(ad: VelocityBannerAd) = listener.onAdViewAdDisplayed()
+            override fun onAdImpression(ad: VelocityBannerAd) {
+                // Order pinned by tests; do not reorder.
+                if (!maxAdUnitId.isNullOrBlank()) bridge.reportDisplay(maxAdUnitId, ad)
+                listener.onAdViewAdDisplayed()
+            }
 
             override fun onAdClicked(ad: VelocityBannerAd) = listener.onAdViewAdClicked()
 

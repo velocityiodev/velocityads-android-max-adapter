@@ -8,6 +8,7 @@ import io.velocityads.sdk.models.VelocityFullscreenAd
 /**
  * Translates [VelocityInterstitialAdListener] callbacks to [MaxInterstitialAdapterListener] calls.
  *
+ * @param maxAdUnitId The MAX ad unit id; null or blank skips the display report to the SDK.
  * @param onDismissed Optional hook invoked after [onAdDismissed] has forwarded to MAX.
  *                    Used by the adapter to release its ad reference once the ad is fully gone.
  */
@@ -16,6 +17,8 @@ internal class VelocityInterstitialAdHandler(
     // so no cross-thread visibility guarantee is needed here.
     private var listener: MaxInterstitialAdapterListener,
     private val onDismissed: () -> Unit = {},
+    private val maxAdUnitId: String? = null,
+    private val bridge: MediationBridgeCalls = DefaultMediationBridgeCalls,
 ) : VelocityInterstitialAdListener {
     /**
      * Wires the show-time listener so that display callbacks (shown, clicked, hidden) are
@@ -39,6 +42,8 @@ internal class VelocityInterstitialAdHandler(
     }
 
     override fun onAdShown(ad: VelocityFullscreenAd) {
+        // Order pinned by tests; do not reorder.
+        if (!maxAdUnitId.isNullOrBlank()) bridge.reportDisplay(maxAdUnitId, ad)
         listener.onInterstitialAdDisplayed()
     }
 

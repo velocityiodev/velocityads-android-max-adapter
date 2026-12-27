@@ -16,6 +16,7 @@ import com.applovin.mediation.adapter.parameters.MaxAdapterResponseParameters
  */
 internal class VelocityBannerFormatAdapter(
     private val ctx: FormatAdapterContext,
+    private val bridge: MediationBridgeCalls = DefaultMediationBridgeCalls,
 ) {
     private var bannerAdHandler: VelocityBannerAdHandler? = null
 
@@ -45,8 +46,9 @@ internal class VelocityBannerFormatAdapter(
             }
 
             bannerAdHandler?.destroy()
-            val handler = VelocityBannerAdHandler()
+            val handler = VelocityBannerAdHandler(maxAdUnitId = parameters.adUnitId, bridge = bridge)
             bannerAdHandler = handler
+            parameters.adUnitId.takeUnless { it.isNullOrBlank() }?.let { bridge.recordPlacement(it, adUnitId) }
             handler.load(parameters, adFormat, activity, listener)
         }
     }

@@ -58,6 +58,9 @@ velocityads-android-max-adapter/
 │       ├── VelocityRewardedAdHandler.kt        # Translates Velocity callbacks → MAX rewarded
 │       ├── VelocityBannerAdHandler.kt          # Manages banner load + translates callbacks
 │       ├── VelocityAdsErrorMapper.kt           # Maps VelocityAdsError → MaxAdapterError
+│       ├── MaxRevenueSource.kt                 # Subscribes to MAX impression-level revenue events
+│       ├── MaxRevenueMapper.kt                 # Maps a MAX revenue event
+│       ├── MediationBridgeCalls.kt             # Adapter helpers (injectable for tests)
 │       └── InitCoalescer.kt                    # Coalesces concurrent init attempts
 ├── build.gradle                                # Root build: Nexus publish plugin + ktlint plugin
 ├── gradle.properties                           # VERSION_NAME, GROUP, ARTIFACT_ID
@@ -79,6 +82,11 @@ com.applovin.mediation.adapters.VelocityAdsMediationAdapter
 Do not rename this class — it is a hard-coded string in every publisher's MAX dashboard configuration.
 
 ---
+
+## Impression-level revenue
+
+- On initialization the adapter subscribes once to MAX's impression-level revenue events; that path never throws into MAX.
+- Callback order is pinned by tests; do not reorder.
 
 ## Versioning
 
