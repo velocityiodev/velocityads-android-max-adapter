@@ -6,6 +6,12 @@ import io.velocityads.sdk.models.VelocityAdsErrorCode
 
 internal object VelocityAdsErrorMapper {
     /**
+     * `VelocityAdsErrorCode.PLAYBACK_FAILED`, added in Velocity Ads SDK 0.15.0. Use the SDK
+     * constant once `velocitySdkVersion` is 0.15.0.
+     */
+    private const val PLAYBACK_FAILED_CODE = 2018
+
+    /**
      * Sent as `displayFailed` when the SDK reports a dismiss for an ad that was never displayed,
      * for example when the host activity is destroyed before the ad appears. MAX never saw
      * `displayed`, so `hidden` would be out of order; a display failure closes the show attempt.
@@ -63,7 +69,9 @@ internal object VelocityAdsErrorMapper {
 
                 VelocityAdsErrorCode.AD_DESTROYED -> MaxAdapterError.INVALID_LOAD_STATE
 
-                VelocityAdsErrorCode.INTERNAL_ERROR -> MaxAdapterError.INTERNAL_ERROR
+                VelocityAdsErrorCode.INTERNAL_ERROR,
+                PLAYBACK_FAILED_CODE,
+                -> MaxAdapterError.INTERNAL_ERROR
 
                 else -> MaxAdapterError.UNSPECIFIED
             }

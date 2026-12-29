@@ -141,6 +141,11 @@ class VelocityAdsErrorMapperTest {
         assertMapping(VelocityAdsErrorCode.AD_SPENT, MaxAdapterError.INVALID_LOAD_STATE)
     }
 
+    @Test
+    fun `PLAYBACK_FAILED maps to INTERNAL_ERROR`() {
+        assertMapping(2018, MaxAdapterError.INTERNAL_ERROR)
+    }
+
     // ========== Fallback ==========
 
     @Test
